@@ -1,4 +1,4 @@
-"""Pesquisa informada (Greedy best-first e A*) com duas heurísticas."""
+"""Pesquisa informada (Greedy best-first e A* ponderado) com heurística informativa."""
 import heapq
 import itertools
 import math
@@ -19,37 +19,6 @@ class SearchResult:
 def _depots(p, vi):
     """Depósito do veículo atual e dos veículos ainda por usar."""
     return p.vehicles[vi].depot_loc, [v.depot_loc for v in p.vehicles[vi + 1:]]
-
-
-def h_admissible(p, vi, loc, picked, delivered, stored):
-    """Máximo, sobre os pedidos por entregar, do mínimo de km que alguém tem de andar
-    para os servir. Não sobrestima (usa o máximo e não a soma) e respeita via_depot."""
-    km = lambda a, b: p.travel(a, b)[0]
-    depot, later = _depots(p, vi)
-    best = km(loc, depot)
-    for r in p.requests:
-        i = r.item_id
-        if i in delivered:
-            continue
-        pk, dl = r.pickup_loc, r.delivery_loc
-        if p.via_depot:
-            if i in stored:
-                b = km(loc, dl) + km(dl, depot)
-            elif i in picked:
-                b = km(loc, depot) + km(depot, dl) + km(dl, depot)
-            else:
-                b = km(loc, pk) + km(pk, depot) + km(depot, dl) + km(dl, depot)
-                for d2 in later:
-                    b = min(b, km(d2, pk) + km(pk, d2) + km(d2, dl) + km(dl, d2))
-        else:
-            if i in picked:
-                b = km(loc, dl) + km(dl, depot)
-            else:
-                b = km(loc, pk) + km(pk, dl) + km(dl, depot)
-                for d2 in later:
-                    b = min(b, km(d2, pk) + km(pk, dl) + km(dl, d2))
-        best = max(best, b)
-    return best
 
 
 def h_informative(p, vi, loc, picked, delivered, stored):
@@ -146,10 +115,9 @@ def _routes_from(p, goal):
     return routes
 
 
-def informed_search(p, algorithm="astar", heuristic="admissible", w=1.0,
-                    max_expansions=50_000):
-    """Greedy (f = h) ou A* / A* ponderado (f = g + w*h)."""
-    h = h_admissible if heuristic == "admissible" else h_informative
+def informed_search(p, algorithm="astar", w=1.5, max_expansions=50_000):
+    """Greedy (f = h) ou A* ponderado (f = g + w*h). Usa sempre a h_informative."""
+    h = h_informative
     n, t_start, tie = len(p.vehicles), now(), itertools.count()
 
     def f_h(s):
