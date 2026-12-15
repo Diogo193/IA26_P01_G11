@@ -1,8 +1,6 @@
 """Modelação do problema: entidades, custo e verificação de viabilidade."""
-import math
-from pathlib import Path
-
 import pandas as pd
+import math
 
 
 class Vehicle:
@@ -37,37 +35,44 @@ class State:
         self.cost, self.parent, self.action = cost, parent, action
 
 
-# --- Helpers para pedidos que já passaram pelo armazém --------------------
+# --- helpers para o novo tipo de `stored` ---------------------------------
 def _is_stored(stored, item):
     """True se `item` já passou pelo armazém (independente da representação)."""
     return any(x == item for x, _ in stored)
 
 
+def _get_arrival(stored, item):
+    """Instante de chegada ao armazém de `item`, ou None."""
+    for x, at in stored:
+        if x == item:
+            return at
+    return None
+
+
 class Problem:
-    def __init__(self, data_path="data_small", exclude_status=("delivered",),
-                 drop_infeasible=True, verbose=True):
-        p = Path(data_path)
-        self.locations = pd.read_csv(p / "locations.csv")
-        self.products = pd.read_csv(p / "products.csv")
-        self.orders = pd.read_csv(p / "orders.csv")
+    def __init__(self, data_path="data_tiny/", exclude_status=("delivered",),
+                 drop_infeasible=True, verbose=True, via_depot=True):
+        p = data_path.rstrip("/") + "/"
+        self.via_depot = via_depot
+        self.locations = pd.read_csv(f"{p}locations.csv")
+        self.products = pd.read_csv(f"{p}products.csv")
+        self.orders = pd.read_csv(f"{p}orders.csv")
         self.items = pd.read_csv(
-            p / "order_items.csv",
+            f"{p}order_items.csv",
             parse_dates=["availability_start", "availability_end",
                          "delivery_start", "delivery_end"])
-        self.vehicles_df = pd.read_csv(p / "vehicles.csv")
-        dm = pd.read_csv(p / "distance_matrix.csv")
+        self.vehicles_df = pd.read_csv(f"{p}vehicles.csv")
+        dm = pd.read_csv(f"{p}distance_matrix.csv")
 
-        rules_df = pd.read_csv(p / "rules.csv")
+        # --- NOVO: carregar as regras do dataset ---
+        rules_df = pd.read_csv(f"{p}rules.csv")
         rules = dict(zip(rules_df.rule, rules_df.value))
         self.stop_service_min = float(rules["stop_service_min"])
         self.warehouse_handling_min = float(rules["warehouse_handling_min"])
         self.max_warehouse_dwell_min = float(rules["max_warehouse_dwell_h"]) * 60.0
 
-        self.dist = {
-            (r.origin_location_id, r.destination_location_id):
-            (float(r.distance_km), float(r.duration_min))
-            for r in dm.itertuples()
-        }
+        self.dist = {(r.origin_location_id, r.destination_location_id):
+                     (r.distance_km, r.duration_min) for r in dm.itertuples()}
         self.loc_id = {(r.location_type, r.ref_id): r.location_id
                        for r in self.locations.itertuples()}
 
@@ -101,7 +106,7 @@ class Problem:
 
     def _load_requests(self, exclude_status):
         df = (self.items
-              .merge(self.products[["product_id", "producer_id"]],
+              .merge(self.products[["product_id", "producer_id", "unit_weight_kg"]],
                      on="product_id")
               .merge(self.orders[["order_id", "delivery_location_id", "status"]],
                      on="order_id"))
@@ -114,7 +119,7 @@ class Problem:
         for r in df.itertuples():
             reqs.append(Request(
                 item_id=r.order_item_id, order_id=r.order_id, product_id=r.product_id,
-                weight=r.weight_kg,
+                weight=r.quantity * r.unit_weight_kg,
                 pickup_loc=self.loc_id[("producer", r.producer_id)],
                 delivery_loc=self.loc_id[("delivery_location", r.delivery_location_id)],
                 availability_start=mins(r.availability_start),
@@ -123,7 +128,7 @@ class Problem:
                 delivery_end=mins(r.delivery_end)))
         return reqs
 
-    def travel(self, a, b) -> tuple[float, float]:
+    def travel(self, a, b):
         return (0.0, 0.0) if a == b else self.dist[(a, b)]
 
     def move(self, vehicle, loc, t, load, onboard, stored, kind, item):
@@ -132,8 +137,6 @@ class Problem:
 
         `stored` é um frozenset de (item_id, arrival_time_em_minutos).
         """
-        if kind not in {"P", "D"} or item not in self.req_by_id:
-            return None
         r = self.req_by_id[item]
 
         # ---------- RECOLHA ----------
@@ -152,20 +155,22 @@ class Problem:
             return None
 
         km = 0.0
-        if not _is_stored(stored, item):
+        if self.via_depot and not _is_stored(stored, item):
             # 1) ir ao armazém
             d1, m1 = self.travel(loc, vehicle.depot_loc)
             km, loc = d1, vehicle.depot_loc
             t_arrival = t + m1                                    # chegada ao armazém
             t = t_arrival + self.warehouse_handling_min           # + handling
-            # O tempo de permanência termina quando o carregamento começa.
-            if self.warehouse_handling_min > self.max_warehouse_dwell_min + 1e-9:
-                return None
-            # Guardar apenas os itens que ainda não estavam armazenados.
+            # guardar apenas os itens que ainda não estavam armazenados
             new_items = [(x, t_arrival) for x in onboard if not _is_stored(stored, x)]
             stored = frozenset(list(stored) + new_items)
 
-        # 2) entregar
+        # 2) verificar dwell no armazém (arrival → início do loading)
+        arrival = _get_arrival(stored, item)
+        if arrival is not None and (t - arrival) > self.max_warehouse_dwell_min + 1e-9:
+            return None
+
+        # 3) entregar
         d, m = self.travel(loc, r.delivery_loc)
         t_service = max(t + m, r.delivery_window[0])              # início do serviço
         if t_service > r.delivery_window[1]:
@@ -179,8 +184,6 @@ class Problem:
         picked, delivered = frozenset(), frozenset()
         stored = frozenset()                                       # (item, arrival)
         for kind, item in route:
-            if kind not in {"P", "D"}:
-                return False, km
             if (kind == "P" and item in picked) or (kind == "D" and item in delivered):
                 return False, km
             mv = self.move(vehicle, loc, t, load, picked - delivered, stored, kind, item)

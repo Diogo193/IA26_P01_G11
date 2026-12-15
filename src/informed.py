@@ -23,7 +23,7 @@ def _depots(p, vi):
 
 def h_admissible(p, vi, loc, picked, delivered, stored):
     """Máximo, sobre os pedidos por entregar, do mínimo de km que alguém tem de andar
-    para os servir. Não sobrestima (usa o máximo e não a soma)."""
+    para os servir. Não sobrestima (usa o máximo e não a soma) e respeita via_depot."""
     km = lambda a, b: p.travel(a, b)[0]
     depot, later = _depots(p, vi)
     best = km(loc, depot)
@@ -32,14 +32,22 @@ def h_admissible(p, vi, loc, picked, delivered, stored):
         if i in delivered:
             continue
         pk, dl = r.pickup_loc, r.delivery_loc
-        if i in stored:
-            b = km(loc, dl) + km(dl, depot)
-        elif i in picked:
-            b = km(loc, depot) + km(depot, dl) + km(dl, depot)
+        if p.via_depot:
+            if i in stored:
+                b = km(loc, dl) + km(dl, depot)
+            elif i in picked:
+                b = km(loc, depot) + km(depot, dl) + km(dl, depot)
+            else:
+                b = km(loc, pk) + km(pk, depot) + km(depot, dl) + km(dl, depot)
+                for d2 in later:
+                    b = min(b, km(d2, pk) + km(pk, d2) + km(d2, dl) + km(dl, d2))
         else:
-            b = km(loc, pk) + km(pk, depot) + km(depot, dl) + km(dl, depot)
-            for d2 in later:
-                b = min(b, km(d2, pk) + km(pk, d2) + km(d2, dl) + km(dl, d2))
+            if i in picked:
+                b = km(loc, dl) + km(dl, depot)
+            else:
+                b = km(loc, pk) + km(pk, dl) + km(dl, depot)
+                for d2 in later:
+                    b = min(b, km(d2, pk) + km(pk, dl) + km(dl, d2))
         best = max(best, b)
     return best
 
@@ -59,10 +67,17 @@ def h_informative(p, vi, loc, picked, delivered, stored):
             total += km(loc, dl)
             nearest = min(nearest, km(loc, dl))
         elif i in picked:
-            total += km(depot, dl)
-            nearest = min(nearest, km(loc, depot))
+            if p.via_depot:
+                total += km(depot, dl)
+                nearest = min(nearest, km(loc, depot))
+            else:
+                total += km(loc, dl)
+                nearest = min(nearest, km(loc, dl))
         else:
-            total += km(pk, depot) + km(depot, dl)
+            if p.via_depot:
+                total += km(pk, depot) + km(depot, dl)
+            else:
+                total += km(pk, dl)
             nearest = min(nearest, km(loc, pk))
     return km(loc, depot) if nearest == math.inf else total + nearest
 
@@ -75,7 +90,7 @@ def _dead(p, s):
     depot = p.vehicles[s.vi].depot_loc
     for i in s.picked - s.delivered:
         r = p.req_by_id[i]
-        if i in s.stored:
+        if (not p.via_depot) or i in s.stored:
             m = p.travel(s.loc, r.delivery_loc)[1]
         else:
             m = p.travel(s.loc, depot)[1] + p.travel(depot, r.delivery_loc)[1]
@@ -131,20 +146,15 @@ def _routes_from(p, goal):
     return routes
 
 
-def informed_search(p, algorithm="astar", heuristic="admissible",
+def informed_search(p, algorithm="astar", heuristic="admissible", w=1.0,
                     max_expansions=50_000):
-    """Executa Greedy best-first (f = h) ou A* (f = g + h)."""
-    if algorithm not in {"greedy", "astar"}:
-        raise ValueError("algorithm tem de ser 'greedy' ou 'astar'")
-    if heuristic not in {"admissible", "informative"}:
-        raise ValueError("heuristic tem de ser 'admissible' ou 'informative'")
-
+    """Greedy (f = h) ou A* / A* ponderado (f = g + w*h)."""
     h = h_admissible if heuristic == "admissible" else h_informative
     n, t_start, tie = len(p.vehicles), now(), itertools.count()
 
     def f_h(s):
         hv = h(p, s.vi, s.loc, s.picked, s.delivered, s.stored) if s.vi < n else 0.0
-        return (hv if algorithm == "greedy" else s.cost + hv), hv
+        return (hv if algorithm == "greedy" else s.cost + w * hv), hv
 
     root = State(0, p.vehicles[0].depot_loc, 0.0, 0.0, frozenset(), frozenset(),
                  frozenset(), 0.0)
