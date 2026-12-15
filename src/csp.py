@@ -30,6 +30,10 @@ class CSPResult:
     domains: dict = field(default_factory=dict)  # domínios iniciais (após AC-3)
 
 
+class SequenceSearchLimit(RuntimeError):
+    """A sequence search exhausted its node budget before proving an outcome."""
+
+
 def find_sequence(p, vehicle, ids, cap=20_000):
     """Procura em profundidade uma sequência viável de paragens para `ids` num veículo.
     Tenta primeiro a paragem cujo prazo fecha mais cedo."""
@@ -65,18 +69,33 @@ def find_sequence(p, vehicle, ids, cap=20_000):
             route.pop()
         return None
 
-    return rec([], vehicle.depot_loc, 0.0, 0.0, frozenset(), frozenset(), frozenset())
+    route = rec([], vehicle.depot_loc, 0.0, 0.0,
+                frozenset(), frozenset(), frozenset())
+    if route is None and budget[0] <= 0:
+        raise SequenceSearchLimit(
+            f"Sequence search exceeded its limit of {cap} nodes"
+        )
+    return route
 
 
 def solve_csp(p, use_mrv=True, use_forward_checking=True, use_lcv=True,
-              use_ac3=True, balance_penalty_km=0.0, max_backtracks=20_000):
+              use_ac3=True, balance_penalty_km=0.0, max_backtracks=20_000,
+              max_sequence_nodes=20_000):
     t_start, cache = now(), {}
-    stats = {"nodes": 0, "bt": 0, "ac3": 0}
+    stats = {"nodes": 0, "bt": 0, "ac3": 0, "sequence_limit": False}
 
     def seq(vid, ids):
         key = (vid, frozenset(ids))
         if key not in cache:
-            cache[key] = find_sequence(p, p.veh_by_id[vid], list(ids)) if ids else []
+            if stats["sequence_limit"]:
+                return None
+            try:
+                cache[key] = (find_sequence(
+                    p, p.veh_by_id[vid], list(ids), cap=max_sequence_nodes
+                ) if ids else [])
+            except SequenceSearchLimit:
+                stats["sequence_limit"] = True
+                return None
         return cache[key]
 
     def km(vid, ids):
@@ -84,8 +103,14 @@ def solve_csp(p, use_mrv=True, use_forward_checking=True, use_lcv=True,
         return None if s is None else p.cost_function(s, p.veh_by_id[vid])
 
     # restrições unárias -> domínios iniciais
-    domains = {r.item_id: [v.vehicle_id for v in p.vehicles if seq(v.vehicle_id, [r.item_id])]
-               for r in p.requests}
+    domains = {
+        r.item_id: [v.vehicle_id for v in p.vehicles
+                    if seq(v.vehicle_id, [r.item_id])]
+        for r in p.requests
+    }
+    if stats["sequence_limit"]:
+        return CSPResult({}, {}, math.inf, stats["nodes"], stats["bt"],
+                         now() - t_start, "limit")
 
     def members(assign, vid):
         return [i for i, v in assign.items() if v == vid]
@@ -160,17 +185,26 @@ def solve_csp(p, use_mrv=True, use_forward_checking=True, use_lcv=True,
 
     if use_ac3:
         ok, stats["ac3"] = ac3(domains)
+        if stats["sequence_limit"]:
+            return CSPResult({}, {}, math.inf, stats["nodes"], stats["bt"],
+                             now() - t_start, "limit", stats["ac3"], domains)
         if not ok:
             return CSPResult({}, {}, math.inf, 0, 0, now() - t_start, "no_solution",
                              stats["ac3"], domains)
 
     initial = {k: list(v) for k, v in domains.items()}
     sol = backtrack({}, domains)
+    if stats["sequence_limit"]:
+        return CSPResult({}, {}, math.inf, stats["nodes"], stats["bt"],
+                         now() - t_start, "limit", stats["ac3"], initial)
     if sol is None:
         status = "limit" if stats["bt"] > max_backtracks else "no_solution"
         return CSPResult({}, {}, math.inf, stats["nodes"], stats["bt"],
                          now() - t_start, status, stats["ac3"], initial)
     routes = {v.vehicle_id: seq(v.vehicle_id, members(sol, v.vehicle_id))
               for v in p.vehicles}
+    if stats["sequence_limit"]:
+        return CSPResult({}, {}, math.inf, stats["nodes"], stats["bt"],
+                         now() - t_start, "limit", stats["ac3"], initial)
     return CSPResult(sol, routes, p.solution_cost(routes), stats["nodes"],
                      stats["bt"], now() - t_start, "solved", stats["ac3"], initial)

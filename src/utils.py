@@ -74,13 +74,16 @@ def mostrar_rotas(p, routes):
                 carga += r.weight
                 onboard.add(i)
                 linha(f"P{i}", r.pickup_loc, cheg, t)
+                t += p.stop_service_min
                 loc = r.pickup_loc
             else:
                 if i not in arm:
                     t += p.travel(loc, v.depot_loc)[1]
+                    chegada_armazem = t
+                    t += p.warehouse_handling_min
                     loc = v.depot_loc
                     arm |= onboard
-                    linha("armazém", loc, t, t)
+                    linha("armazém", loc, chegada_armazem, t)
                 t += p.travel(loc, r.delivery_loc)[1]
                 cheg = t
                 t = max(t, r.delivery_window[0])
@@ -88,6 +91,7 @@ def mostrar_rotas(p, routes):
                 onboard.discard(i)
                 arm.discard(i)
                 linha(f"D{i}", r.delivery_loc, cheg, t)
+                t += p.stop_service_min
                 loc = r.delivery_loc
     return pd.DataFrame(rows)
 
@@ -95,7 +99,7 @@ def mostrar_rotas(p, routes):
 def desenhar_rotas(p, routes, titulo):
     """Desenha no mapa a sequência de locais visitada por cada veículo."""
     L = p.locations.set_index("location_id")
-    fig, ax = plt.subplots(figsize=(7, 6))
+    _, ax = plt.subplots(figsize=(7, 6))
     ax.scatter(L.longitude, L.latitude, c="lightgray", edgecolor="k", zorder=3)
     for lid, row in L.iterrows():
         ax.annotate(str(lid), (row.longitude, row.latitude), xytext=(4, 4),
@@ -125,15 +129,23 @@ def resumo_rotas(p, routes):
 
 
 def auditar(p, routes):
-    """Verificação independente (não usa Problem.move). Devolve (tabela, lista de erros)."""
+    """Verifica restrições e tempos independentemente de Problem.move."""
     erros, linhas, entregues, dep = [], [], set(), p.depot
     for vid, rt in routes.items():
         v = p.veh_by_id[vid]
         loc, t, km, carga, pico, espera, idas = v.depot_loc, 0.0, 0.0, 0.0, 0.0, 0.0, 0
         onb, arm = set(), set()
         for k, i in rt:
+            if k not in {"P", "D"}:
+                erros.append(f"ação inválida {k!r} no veículo {vid}")
+                continue
+            if i not in p.req_by_id:
+                erros.append(f"pedido desconhecido {i} no veículo {vid}")
+                continue
             r = p.req_by_id[i]
             if k == "P":
+                if i in onb or i in entregues:
+                    erros.append(f"pedido {i} recolhido mais de uma vez")
                 dk, dm = p.travel(loc, r.pickup_loc)
                 km += dk
                 t += dm
@@ -143,6 +155,7 @@ def auditar(p, routes):
                     t = a0
                 if t > a1 + 1e-9:
                     erros.append(f"recolha do pedido {i} fora da janela")
+                t += p.stop_service_min
                 carga += r.weight
                 onb.add(i)
                 loc = r.pickup_loc
@@ -152,10 +165,13 @@ def auditar(p, routes):
             else:
                 if i not in onb:
                     erros.append(f"pedido {i} entregue sem recolha")
-                if i not in arm:                       # tem de passar pelo armazém
+                if i not in arm:
                     dk, dm = p.travel(loc, dep)
                     km += dk
                     t += dm
+                    if p.warehouse_handling_min > p.max_warehouse_dwell_min + 1e-9:
+                        erros.append("tempo de processamento excede a permanência máxima no armazém")
+                    t += p.warehouse_handling_min
                     loc = dep
                     arm |= onb
                     idas += 1
@@ -168,9 +184,12 @@ def auditar(p, routes):
                     t = b0
                 if t > b1 + 1e-9:
                     erros.append(f"entrega do pedido {i} fora da janela")
+                t += p.stop_service_min
                 carga -= r.weight
                 onb.discard(i)
                 arm.discard(i)
+                if i in entregues:
+                    erros.append(f"pedido {i} entregue mais de uma vez")
                 entregues.add(i)
                 loc = r.delivery_loc
         if rt:

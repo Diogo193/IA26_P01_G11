@@ -12,7 +12,7 @@ O planeamento respeita:
 - janelas temporais de disponibilidade e entrega;
 - capacidade máxima dos veículos;
 - precedência entre recolha e entrega;
-- passagem pelo armazém antes da entrega (regra configurável);
+- passagem pelo centro de recolha definida em `rules.csv`;
 - tempos de deslocação, serviço e processamento no armazém.
 
 O objetivo principal é minimizar os quilómetros percorridos, sem produzir
@@ -29,14 +29,13 @@ rotas inviáveis.
 
 ```text
 .
-├── data_tiny/                 # Dataset reduzido para a EDA e desenvolvimento
-├── data_small/                # Dataset maior para testes de escala
+├── data_small/                # Dataset usado em toda a análise e planeamento
 ├── notebooks/
 │   ├── 01_Project01_G11.ipynb # Relatório e experiências do agente
-│   └── 02_eda_tiny.ipynb      # Análise exploratória do dataset tiny
+│   └── 02_eda_small.ipynb     # Análise exploratória do dataset small
 ├── src/
 │   ├── model.py               # Modelo do problema, regras e validação
-│   ├── informed.py            # Greedy best-first, A* e A* ponderado
+│   ├── informed.py            # Greedy best-first e A* com duas heurísticas
 │   ├── local_search.py        # Hill Climbing com vizinhança relocate
 │   ├── csp.py                 # CSP, AC-3, backtracking e heurísticas
 │   └── utils.py               # Auditoria, tabelas e visualização de rotas
@@ -57,10 +56,7 @@ Cada dataset é composto por ficheiros CSV relacionados:
 | `distance_matrix.csv` | Distâncias e tempos entre localizações |
 | `rules.csv` | Tempos e regras operacionais do modelo |
 
-O ficheiro `rules.csv` existe atualmente em `data_small/`. O notebook de EDA
-usa `data_tiny/`; para executar o planeamento nesse dataset é necessário
-disponibilizar também as regras ou alterar `DATA_DIR` no notebook para
-`../data_small/`.
+O projeto usa exclusivamente os CSV de `data_small/`, incluindo `rules.csv`.
 
 ## Métodos implementados
 
@@ -70,8 +66,7 @@ disponibilizar também as regras ou alterar `DATA_DIR` no notebook para
 
 - Greedy best-first search;
 - A* com heurística admissível;
-- A* ponderado;
-- heurística informativa não admissível;
+- heurística informativa não admissível para comparação;
 - deteção de estados sem saída e limite de expansões.
 
 ### Pesquisa local
@@ -122,14 +117,12 @@ jupyter notebook
 
 Depois:
 
-1. Abra `notebooks/02_eda_tiny.ipynb` para consultar a análise exploratória.
+1. Abra `notebooks/02_eda_small.ipynb` para consultar a análise exploratória.
 2. Abra `notebooks/01_Project01_G11.ipynb` para executar o relatório principal.
 3. Execute as células pela ordem apresentada.
-4. Para testar o dataset maior, altere `SMALL_DIR` ou `DATA_DIR` para
-   `../data_small/` nas células de configuração.
 
-Os notebooks adicionam automaticamente `src/` ao caminho de importação e
-carregam os CSV através da classe `Problem`, em `src/model.py`.
+Os notebooks localizam `data_small/` e `src/` a partir da pasta do projeto e
+carregam os dados através da classe `Problem`, em `src/model.py`.
 
 ## Validação das soluções
 
@@ -146,9 +139,9 @@ outras soluções.
 
 ## Configuração da regra do armazém
 
-Por omissão, `Problem(..., via_depot=True)` exige que os produtos passem pelo
-centro de recolha entre a recolha e a entrega. Para estudar o cenário de
-entrega direta, o notebook usa `Problem(..., via_depot=False)`.
+O fluxo definido em `rules.csv` exige que os produtos passem pelo centro de
+recolha entre a recolha e a entrega. O modelo aplica também os tempos de
+serviço, processamento e permanência indicados nesse ficheiro.
 
 ## Repositório
 
