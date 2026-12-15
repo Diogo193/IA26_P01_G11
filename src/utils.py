@@ -19,7 +19,7 @@ def detalhar_rota(p, vid, route):
             onboard.add(i)
             loc = r.pickup_loc
         else:
-            if i not in armazenado:
+            if p.via_depot and i not in armazenado:
                 perna(loc, v.depot_loc, "passagem obrigatória pelo armazém")
                 loc = v.depot_loc
                 armazenado |= onboard
@@ -41,7 +41,7 @@ def sequencia_locais(p, vid, route):
             seq.append(r.pickup_loc)
             onboard.add(i)
         else:
-            if i not in arm:
+            if p.via_depot and i not in arm:
                 seq.append(v.depot_loc)
                 arm |= onboard
             seq.append(r.delivery_loc)
@@ -58,11 +58,12 @@ def mostrar_rotas(p, routes):
         v = p.veh_by_id[vid]
         loc, t, carga, onboard, arm = v.depot_loc, 0.0, 0.0, set(), set()
 
-        def linha(rotulo, local, chegada, servico):
+        def linha(rotulo, local, chegada, servico, duracao):
             rows.append({"veículo": vid, "paragem": rotulo, "local": local,
                          "chegada": (p.t0 + pd.Timedelta(minutes=chegada)).round("min"),
                          "serviço": (p.t0 + pd.Timedelta(minutes=servico)).round("min"),
                          "espera (min)": round(servico - chegada),
+                         "duração (min)": round(duracao),
                          "carga (kg)": round(max(carga, 0.0), 1)})
 
         for kind, i in route:
@@ -73,21 +74,26 @@ def mostrar_rotas(p, routes):
                 t = max(t, r.availability_window[0])
                 carga += r.weight
                 onboard.add(i)
-                linha(f"P{i}", r.pickup_loc, cheg, t)
+                linha(f"P{i}", r.pickup_loc, cheg, t, p.stop_service_min)
+                t += p.stop_service_min
                 loc = r.pickup_loc
             else:
-                if i not in arm:
+                if p.via_depot and i not in arm:
                     t += p.travel(loc, v.depot_loc)[1]
                     loc = v.depot_loc
+                    chegada = t
+                    t += p.warehouse_handling_min
+                    linha("armazém", loc, chegada, chegada,
+                          p.warehouse_handling_min)
                     arm |= onboard
-                    linha("armazém", loc, t, t)
                 t += p.travel(loc, r.delivery_loc)[1]
                 cheg = t
                 t = max(t, r.delivery_window[0])
                 carga -= r.weight
                 onboard.discard(i)
                 arm.discard(i)
-                linha(f"D{i}", r.delivery_loc, cheg, t)
+                linha(f"D{i}", r.delivery_loc, cheg, t, p.stop_service_min)
+                t += p.stop_service_min
                 loc = r.delivery_loc
     return pd.DataFrame(rows)
 
@@ -143,6 +149,7 @@ def auditar(p, routes):
                     t = a0
                 if t > a1 + 1e-9:
                     erros.append(f"recolha do pedido {i} fora da janela")
+                t += p.stop_service_min
                 carga += r.weight
                 onb.add(i)
                 loc = r.pickup_loc
@@ -152,12 +159,18 @@ def auditar(p, routes):
             else:
                 if i not in onb:
                     erros.append(f"pedido {i} entregue sem recolha")
-                if i not in arm:                       # tem de passar pelo armazém
+                if p.via_depot and i not in arm:
                     dk, dm = p.travel(loc, dep)
                     km += dk
                     t += dm
                     loc = dep
-                    arm |= onb
+                    new_items = onb - arm
+                    start_loading = t + p.warehouse_handling_min
+                    if start_loading - t > p.max_warehouse_dwell_min + 1e-9:
+                        erros.append(
+                            f"itens {sorted(new_items)} excedem permanência máxima no armazém")
+                    t = start_loading
+                    arm |= new_items
                     idas += 1
                 dk, dm = p.travel(loc, r.delivery_loc)
                 km += dk
@@ -168,6 +181,7 @@ def auditar(p, routes):
                     t = b0
                 if t > b1 + 1e-9:
                     erros.append(f"entrega do pedido {i} fora da janela")
+                t += p.stop_service_min
                 carga -= r.weight
                 onb.discard(i)
                 arm.discard(i)

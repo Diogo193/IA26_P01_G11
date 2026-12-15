@@ -93,7 +93,8 @@ def _dead(p, s):
         if (not p.via_depot) or i in s.stored:
             m = p.travel(s.loc, r.delivery_loc)[1]
         else:
-            m = p.travel(s.loc, depot)[1] + p.travel(depot, r.delivery_loc)[1]
+            m = (p.travel(s.loc, depot)[1] + p.warehouse_handling_min
+                 + p.travel(depot, r.delivery_loc)[1])
         if max(s.time + m, r.delivery_window[0]) > r.delivery_window[1]:
             return True
     if s.vi == len(p.vehicles) - 1:
