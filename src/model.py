@@ -50,7 +50,7 @@ def _get_arrival(stored, item):
 
 
 class Problem:
-    def __init__(self, data_path="data_tiny/", exclude_status=("delivered",),
+    def __init__(self, data_path="data_small/", exclude_status=("delivered",),
                  drop_infeasible=True, verbose=True, via_depot=True):
         p = data_path.rstrip("/") + "/"
         self.via_depot = via_depot
