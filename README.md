@@ -30,7 +30,6 @@ rotas inviáveis.
 ```text
 .
 ├── data_small/                # Dataset principal para a EDA e experiências
-├── data_tiny/                 # Dataset reduzido de referência
 ├── notebooks/
 │   ├── 01_Project01_G11.ipynb # Relatório e experiências do agente
 │   └── 02_eda_small.ipynb     # Análise exploratória do dataset small
@@ -57,8 +56,8 @@ Cada dataset é composto por ficheiros CSV relacionados:
 | `distance_matrix.csv` | Distâncias e tempos entre localizações |
 | `rules.csv` | Tempos e regras operacionais do modelo |
 
-O dataset principal é `data_small/`, incluindo o ficheiro `rules.csv`. O
-dataset `data_tiny/` mantém-se como referência reduzida.
+O dataset utilizado no projeto é `data_small/`, incluindo o ficheiro
+`rules.csv`.
 
 ## Métodos implementados
 
