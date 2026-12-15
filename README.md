@@ -30,6 +30,7 @@ rotas inviáveis.
 ```text
 .
 ├── data_small/                # Dataset principal para a EDA e experiências
+├── data_tiny/                 # Dataset reduzido também incluído no projeto
 ├── notebooks/
 │   ├── 01_Project01_G11.ipynb # Relatório e experiências do agente
 │   └── 02_eda_small.ipynb     # Análise exploratória do dataset small
