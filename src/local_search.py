@@ -1,4 +1,5 @@
 """Pesquisa local: Hill Climbing (best improvement) com vizinhança relocate."""
+import random
 from collections import Counter
 
 def _insertions(route, item):
@@ -48,3 +49,42 @@ def hill_climbing(p, routes, max_iter=500):
         routes[dst], cost[dst] = cand, c_dst
         history.append(sum(cost.values()))
     return routes, history
+
+def _insert_best(p, routes, item):
+    """Insere o pedido na posição viável que acrescenta menos km."""
+    best = None
+    for vid, route in routes.items():
+        vehicle = p.veh_by_id[vid]
+        base = p.cost_function(route, vehicle)
+        for cand in _insertions(route, item):
+            extra = p.cost_function(cand, vehicle) - base
+            if extra < float("inf") and (best is None or extra < best[0]):
+                best = (extra, vid, cand)
+    if best is None:
+        return False
+    routes[best[1]] = best[2]
+    return True
+
+
+def _insert_all(p, order):
+    """Constrói rotas inserindo os pedidos pela ordem dada; devolve também os que falham."""
+    routes = {v.vehicle_id: [] for v in p.vehicles}
+    missing = [r.item_id for r in order if not _insert_best(p, routes, r.item_id)]
+    return routes, missing
+
+
+def build_initial(p, seed=1, attempts=200):
+    """Repete a inserção com ordens ligeiramente diferentes até servir todos os pedidos."""
+    rng = random.Random(seed)
+    best = None
+    for _ in range(attempts):
+        jitter = rng.choice([0, 30, 60, 120, 240])
+        side = rng.choice(["availability_window", "delivery_window"])
+        end = rng.choice([0, 1])
+        order = sorted(p.requests, key=lambda r: getattr(r, side)[end] + rng.random() * jitter)
+        routes, missing = _insert_all(p, order)
+        if best is None or len(missing) < len(best[1]):
+            best = routes, missing
+        if not missing:
+            break
+    return best

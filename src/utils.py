@@ -74,8 +74,9 @@ def mostrar_rotas(p, routes):
                 t = max(t, r.availability_window[0])
                 carga += r.weight
                 onboard.add(i)
-                linha(f"P{i}", r.pickup_loc, cheg, t, p.stop_service_min)
-                t += p.stop_service_min
+                servico = 0 if loc == r.pickup_loc else p.stop_service_min
+                linha(f"P{i}", r.pickup_loc, cheg, t, servico)
+                t += servico
                 loc = r.pickup_loc
             else:
                 if p.via_depot and i not in arm:
@@ -92,8 +93,9 @@ def mostrar_rotas(p, routes):
                 carga -= r.weight
                 onboard.discard(i)
                 arm.discard(i)
-                linha(f"D{i}", r.delivery_loc, cheg, t, p.stop_service_min)
-                t += p.stop_service_min
+                servico = 0 if loc == r.delivery_loc else p.stop_service_min
+                linha(f"D{i}", r.delivery_loc, cheg, t, servico)
+                t += servico
                 loc = r.delivery_loc
     return pd.DataFrame(rows)
 
@@ -149,7 +151,7 @@ def auditar(p, routes):
                     t = a0
                 if t > a1 + 1e-9:
                     erros.append(f"recolha do pedido {i} fora da janela")
-                t += p.stop_service_min
+                t += 0 if loc == r.pickup_loc else p.stop_service_min
                 carga += r.weight
                 onb.add(i)
                 loc = r.pickup_loc
@@ -181,7 +183,7 @@ def auditar(p, routes):
                     t = b0
                 if t > b1 + 1e-9:
                     erros.append(f"entrega do pedido {i} fora da janela")
-                t += p.stop_service_min
+                t += 0 if loc == r.delivery_loc else p.stop_service_min
                 carga -= r.weight
                 onb.discard(i)
                 arm.discard(i)

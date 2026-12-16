@@ -128,6 +128,7 @@ class Problem:
 
         # ---------- RECOLHA ----------
         if kind == "P":
+            service = 0.0 if loc == r.pickup_loc else self.stop_service_min
             d, m = self.travel(loc, r.pickup_loc)
             t_service = max(t + m, r.availability_window[0])   # início do serviço
             if t_service > r.availability_window[1]:
@@ -135,7 +136,7 @@ class Problem:
             if load + r.weight > vehicle.capacity:
                 return None
             # + tempo de serviço no produtor
-            return r.pickup_loc, t_service + self.stop_service_min, load + r.weight, d, stored
+            return r.pickup_loc, t_service + service, load + r.weight, d, stored
 
         # ---------- ENTREGA ----------
         if item not in onboard:
@@ -157,12 +158,13 @@ class Problem:
             t = start_loading
 
         # 2) entregar
+        service = 0.0 if loc == r.delivery_loc else self.stop_service_min
         d, m = self.travel(loc, r.delivery_loc)
         t_service = max(t + m, r.delivery_window[0])              # início do serviço
         if t_service > r.delivery_window[1]:
             return None
         stored = stored - {item}
-        return r.delivery_loc, t_service + self.stop_service_min, \
+        return r.delivery_loc, t_service + service, \
                load - r.weight, km + d, stored
 
     def _simulate(self, route, vehicle):
