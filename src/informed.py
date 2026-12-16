@@ -147,15 +147,15 @@ def _routes_from(p, goal):
     return routes
 
 
-def informed_search(p, algorithm="astar", heuristic="admissible", w=1.0,
+def informed_search(p, algorithm="astar", heuristic="admissible",
                     max_expansions=50_000):
-    """Greedy (f = h) ou A* / A* ponderado (f = g + w*h)."""
+    """Greedy (f = h) ou A* (f = g + h)."""
     h = h_admissible if heuristic == "admissible" else h_informative
     n, t_start, tie = len(p.vehicles), now(), itertools.count()
 
     def f_h(s):
         hv = h(p, s.vi, s.loc, s.picked, s.delivered, s.stored) if s.vi < n else 0.0
-        return (hv if algorithm == "greedy" else s.cost + w * hv), hv
+        return (hv if algorithm == "greedy" else s.cost + hv), hv
 
     root = State(0, p.vehicles[0].depot_loc, 0.0, 0.0, frozenset(), frozenset(),
                  frozenset(), 0.0)

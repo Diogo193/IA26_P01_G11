@@ -36,7 +36,7 @@ rotas inviáveis.
 │   └── 02_eda_small.ipynb     # Análise exploratória do dataset small
 ├── src/
 │   ├── model.py               # Modelo do problema, regras e validação
-│   ├── informed.py            # Greedy best-first, A* e A* ponderado
+│   ├── informed.py            # Greedy best-first e A*
 │   ├── local_search.py        # Hill Climbing com vizinhança relocate
 │   ├── csp.py                 # CSP, AC-3, backtracking e heurísticas
 │   └── utils.py               # Auditoria, tabelas e visualização de rotas
@@ -68,7 +68,6 @@ O dataset utilizado no projeto é `data_small/`, incluindo o ficheiro
 
 - Greedy best-first search;
 - A* com heurística admissível;
-- A* ponderado;
 - heurística informativa não admissível;
 - deteção de estados sem saída e limite de expansões.
 
