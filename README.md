@@ -29,14 +29,14 @@ rotas inviáveis.
 
 ```text
 .
-├── data_tiny/                 # Dataset reduzido para a EDA e desenvolvimento
-├── data_small/                # Dataset maior para testes de escala
+├── data_small/                # Dataset principal para a EDA e experiências
+├── data_tiny/                 # Dataset reduzido também incluído no projeto
 ├── notebooks/
 │   ├── 01_Project01_G11.ipynb # Relatório e experiências do agente
-│   └── 02_eda_tiny.ipynb      # Análise exploratória do dataset tiny
+│   └── 02_eda_small.ipynb     # Análise exploratória do dataset small
 ├── src/
 │   ├── model.py               # Modelo do problema, regras e validação
-│   ├── informed.py            # Greedy best-first, A* e A* ponderado
+│   ├── informed.py            # Greedy best-first e A*
 │   ├── local_search.py        # Hill Climbing com vizinhança relocate
 │   ├── csp.py                 # CSP, AC-3, backtracking e heurísticas
 │   └── utils.py               # Auditoria, tabelas e visualização de rotas
@@ -57,10 +57,8 @@ Cada dataset é composto por ficheiros CSV relacionados:
 | `distance_matrix.csv` | Distâncias e tempos entre localizações |
 | `rules.csv` | Tempos e regras operacionais do modelo |
 
-O ficheiro `rules.csv` existe atualmente em `data_small/`. O notebook de EDA
-usa `data_tiny/`; para executar o planeamento nesse dataset é necessário
-disponibilizar também as regras ou alterar `DATA_DIR` no notebook para
-`../data_small/`.
+O dataset utilizado no projeto é `data_small/`, incluindo o ficheiro
+`rules.csv`.
 
 ## Métodos implementados
 
@@ -70,7 +68,6 @@ disponibilizar também as regras ou alterar `DATA_DIR` no notebook para
 
 - Greedy best-first search;
 - A* com heurística admissível;
-- A* ponderado;
 - heurística informativa não admissível;
 - deteção de estados sem saída e limite de expansões.
 
@@ -122,11 +119,11 @@ jupyter notebook
 
 Depois:
 
-1. Abra `notebooks/02_eda_tiny.ipynb` para consultar a análise exploratória.
+1. Abra `notebooks/02_eda_small.ipynb` para consultar a análise exploratória.
 2. Abra `notebooks/01_Project01_G11.ipynb` para executar o relatório principal.
 3. Execute as células pela ordem apresentada.
-4. Para testar o dataset maior, altere `SMALL_DIR` ou `DATA_DIR` para
-   `../data_small/` nas células de configuração.
+4. O relatório principal usa `../data_small/`; as pesquisas têm limites de
+   expansões para controlar o tempo de execução nesta instância.
 
 Os notebooks adicionam automaticamente `src/` ao caminho de importação e
 carregam os CSV através da classe `Problem`, em `src/model.py`.

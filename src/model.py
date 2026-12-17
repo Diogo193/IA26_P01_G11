@@ -35,22 +35,8 @@ class State:
         self.cost, self.parent, self.action = cost, parent, action
 
 
-# --- helpers para o novo tipo de `stored` ---------------------------------
-def _is_stored(stored, item):
-    """True se `item` já passou pelo armazém (independente da representação)."""
-    return any(x == item for x, _ in stored)
-
-
-def _get_arrival(stored, item):
-    """Instante de chegada ao armazém de `item`, ou None."""
-    for x, at in stored:
-        if x == item:
-            return at
-    return None
-
-
 class Problem:
-    def __init__(self, data_path="data_tiny/", exclude_status=("delivered",),
+    def __init__(self, data_path="data_small/", exclude_status=("delivered",),
                  drop_infeasible=True, verbose=True, via_depot=True):
         p = data_path.rstrip("/") + "/"
         self.via_depot = via_depot
@@ -68,6 +54,7 @@ class Problem:
         rules_df = pd.read_csv(f"{p}rules.csv")
         rules = dict(zip(rules_df.rule, rules_df.value))
         self.stop_service_min = float(rules["stop_service_min"])
+        # The handling duration applies separately to unloading and loading.
         self.warehouse_handling_min = float(rules["warehouse_handling_min"])
         self.max_warehouse_dwell_min = float(rules["max_warehouse_dwell_h"]) * 60.0
 
@@ -135,12 +122,13 @@ class Problem:
         """Aplica uma paragem (P = recolha, D = entrega) e devolve o novo estado
         (loc, t, carga, km, armazenados) ou None se violar alguma restrição.
 
-        `stored` é um frozenset de (item_id, arrival_time_em_minutos).
+        `stored` é um frozenset dos itens que já passaram pelo armazém.
         """
         r = self.req_by_id[item]
 
         # ---------- RECOLHA ----------
         if kind == "P":
+            service = 0.0 if loc == r.pickup_loc else self.stop_service_min
             d, m = self.travel(loc, r.pickup_loc)
             t_service = max(t + m, r.availability_window[0])   # início do serviço
             if t_service > r.availability_window[1]:
@@ -148,41 +136,41 @@ class Problem:
             if load + r.weight > vehicle.capacity:
                 return None
             # + tempo de serviço no produtor
-            return r.pickup_loc, t_service + self.stop_service_min, load + r.weight, d, stored
+            return r.pickup_loc, t_service + service, load + r.weight, d, stored
 
         # ---------- ENTREGA ----------
         if item not in onboard:
             return None
 
         km = 0.0
-        if self.via_depot and not _is_stored(stored, item):
+        if self.via_depot and item not in stored:
             # 1) ir ao armazém
             d1, m1 = self.travel(loc, vehicle.depot_loc)
             km, loc = d1, vehicle.depot_loc
             t_arrival = t + m1                                    # chegada ao armazém
-            t = t_arrival + self.warehouse_handling_min           # + handling
-            # guardar apenas os itens que ainda não estavam armazenados
-            new_items = [(x, t_arrival) for x in onboard if not _is_stored(stored, x)]
-            stored = frozenset(list(stored) + new_items)
+            new_items = onboard - stored
+            # One handling interval ends when loading starts.
+            start_loading = t_arrival + self.warehouse_handling_min
+            dwell = start_loading - t_arrival
+            if new_items and dwell > self.max_warehouse_dwell_min + 1e-9:
+                return None
+            stored = stored | new_items
+            t = start_loading
 
-        # 2) verificar dwell no armazém (arrival → início do loading)
-        arrival = _get_arrival(stored, item)
-        if arrival is not None and (t - arrival) > self.max_warehouse_dwell_min + 1e-9:
-            return None
-
-        # 3) entregar
+        # 2) entregar
+        service = 0.0 if loc == r.delivery_loc else self.stop_service_min
         d, m = self.travel(loc, r.delivery_loc)
         t_service = max(t + m, r.delivery_window[0])              # início do serviço
         if t_service > r.delivery_window[1]:
             return None
-        stored = frozenset((x, at) for x, at in stored if x != item)
-        return r.delivery_loc, t_service + self.stop_service_min, \
+        stored = stored - {item}
+        return r.delivery_loc, t_service + service, \
                load - r.weight, km + d, stored
 
     def _simulate(self, route, vehicle):
         loc, t, load, km = vehicle.depot_loc, 0.0, 0.0, 0.0
         picked, delivered = frozenset(), frozenset()
-        stored = frozenset()                                       # (item, arrival)
+        stored = frozenset()
         for kind, item in route:
             if (kind == "P" and item in picked) or (kind == "D" and item in delivered):
                 return False, km

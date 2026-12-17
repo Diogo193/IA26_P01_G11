@@ -16,6 +16,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from time import time as now
 
+from local_search import _insertions
+
 
 @dataclass
 class CSPResult:
@@ -30,42 +32,26 @@ class CSPResult:
     domains: dict = field(default_factory=dict)  # domínios iniciais (após AC-3)
 
 
-def find_sequence(p, vehicle, ids, cap=20_000):
-    """Procura em profundidade uma sequência viável de paragens para `ids` num veículo.
-    Tenta primeiro a paragem cujo prazo fecha mais cedo."""
-    budget, n_stops = [cap], 2 * len(ids)
+class Blocked(Exception):
+    """Um pedido ficou sem veículo possível."""
+    def __init__(self, item):
+        self.item = item
 
-    def rec(route, loc, t, load, picked, delivered, stored):
-        if budget[0] <= 0:
-            return None
-        budget[0] -= 1
-        if len(route) == n_stops:
-            return list(route)
-        onboard = picked - delivered
-        cands = []
-        for i in ids:
-            r = p.req_by_id[i]
-            if i not in picked:
-                kind, prazo = "P", r.availability_window[1]
-            elif i not in delivered:
-                kind, prazo = "D", r.delivery_window[1]
-            else:
-                continue
-            mv = p.move(vehicle, loc, t, load, onboard, stored, kind, i)
-            if mv:
-                cands.append((prazo, mv[3], kind, i, mv))
-        for _, _, kind, i, mv in sorted(cands, key=lambda c: c[:2]):
-            nloc, nt, nload, _, nstored = mv
-            route.append((kind, i))
-            out = rec(route, nloc, nt, nload,
-                      picked | {i} if kind == "P" else picked,
-                      delivered | {i} if kind == "D" else delivered, nstored)
-            if out is not None:
-                return out
-            route.pop()
-        return None
 
-    return rec([], vehicle.depot_loc, 0.0, 0.0, frozenset(), frozenset(), frozenset())
+def find_sequence(p, vehicle, ids, cache, rank):
+    """Sequência viável para `ids`: insere um pedido de cada vez, pela ordem `rank`."""
+    key = (vehicle.vehicle_id, frozenset(ids))
+    if key not in cache:
+        if not ids:
+            cache[key] = []
+        else:
+            last = max(ids, key=rank)
+            route = find_sequence(p, vehicle, [i for i in ids if i != last], cache, rank)
+            options = [] if route is None else [
+                (p.cost_function(c, vehicle), c) for c in _insertions(route, last)]
+            cost, best = min(options, key=lambda o: o[0], default=(math.inf, None))
+            cache[key] = best if cost < math.inf else None
+    return cache[key]
 
 
 def solve_csp(p, use_mrv=True, use_forward_checking=True, use_lcv=True,
@@ -73,11 +59,13 @@ def solve_csp(p, use_mrv=True, use_forward_checking=True, use_lcv=True,
     t_start, cache = now(), {}
     stats = {"nodes": 0, "bt": 0, "ac3": 0}
 
+    front = {}   # pedidos que bloquearam antes: passam a ser tratados primeiro
+
+    def rank(i):
+        return (front.get(i, 0), p.req_by_id[i].delivery_window[1], i)
+
     def seq(vid, ids):
-        key = (vid, frozenset(ids))
-        if key not in cache:
-            cache[key] = find_sequence(p, p.veh_by_id[vid], list(ids)) if ids else []
-        return cache[key]
+        return find_sequence(p, p.veh_by_id[vid], list(ids), cache, rank)
 
     def km(vid, ids):
         s = seq(vid, ids)
@@ -116,10 +104,9 @@ def solve_csp(p, use_mrv=True, use_forward_checking=True, use_lcv=True,
             return dict(assign)
         free = [i for i in doms if i not in assign]
         if use_mrv:
-            i = min(free, key=lambda x: (len(doms[x]), p.req_by_id[x].delivery_window[1]
-                                         - p.req_by_id[x].delivery_window[0]))
+            i = min(free, key=lambda x: (len(doms[x]), rank(x)))
         else:
-            i = free[0]
+            i = min(free, key=rank)
         values = list(doms[i])
         if use_lcv:
             def extra(v):
@@ -151,9 +138,7 @@ def solve_csp(p, use_mrv=True, use_forward_checking=True, use_lcv=True,
                     return out
             del assign[i]
             stats["bt"] += 1
-            if stats["bt"] > max_backtracks:
-                return None
-        return None
+        raise Blocked(i)
 
     if any(not d for d in domains.values()):
         return CSPResult({}, {}, math.inf, 0, 0, now() - t_start, "no_solution")
@@ -165,7 +150,13 @@ def solve_csp(p, use_mrv=True, use_forward_checking=True, use_lcv=True,
                              stats["ac3"], domains)
 
     initial = {k: list(v) for k, v in domains.items()}
-    sol = backtrack({}, domains)
+    sol = None
+    while sol is None and stats["bt"] <= max_backtracks:
+        try:
+            sol = backtrack({}, domains)
+        except Blocked as b:
+            front[b.item] = -len(front) - 1 if b.item not in front else min(front.values()) - 1
+            cache.clear()
     if sol is None:
         status = "limit" if stats["bt"] > max_backtracks else "no_solution"
         return CSPResult({}, {}, math.inf, stats["nodes"], stats["bt"],
