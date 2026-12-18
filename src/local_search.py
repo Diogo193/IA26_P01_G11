@@ -88,3 +88,24 @@ def build_initial(p, seed=1, attempts=200):
         if not missing:
             break
     return best
+
+
+def hill_climbing_grupos(p, routes, iterations=60, seed=1):
+    """Hill Climbing com vizinhança maior: retira 2 a 4 pedidos próximos e volta a
+    inseri-los um a um. Só aceita o vizinho se o custo total baixar."""
+    rng = random.Random(seed)
+    history = [p.solution_cost(routes)]
+    ids = list(p.req_by_id)
+    for _ in range(iterations):
+        a = p.req_by_id[rng.choice(ids)]
+        near = sorted(ids, key=lambda i: abs(p.req_by_id[i].delivery_window[1] - a.delivery_window[1])
+                      + p.travel(p.req_by_id[i].delivery_loc, a.delivery_loc)[0])
+        out = near[:rng.choice([2, 3, 4])]
+        rng.shuffle(out)
+        new = {v: [s for s in r if s[1] not in out] for v, r in routes.items()}
+        if all(_insert_best(p, new, i) for i in out):
+            cost = p.solution_cost(new)
+            if cost < history[-1] - 1e-6:
+                routes = new
+                history.append(cost)
+    return routes, history
